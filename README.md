@@ -1,124 +1,65 @@
-
-
 # ToF Fishing Bot
 
-## Version 2.0
+Assistant de pêche en français pour *Tower of Fantasy* sur Windows x64. Tracez un rectangle autour des jauges. Le bot repère le bas des deux arcs, les limites de la piste et la cible orange.
 
-A FIshing bot for Tower of Fantasy written in C# using OpenCVSharp and SharpDX for fast frame capture and analysis to determine how to move the fishing cursor and also automate the fishing process.
+[**Télécharger la dernière version Windows**](https://github.com/pedrokarim/ToF-Fishing-Bot/releases/latest) · [Voir la démo de 19 secondes](https://github.com/pedrokarim/ToF-Fishing-Bot/releases/latest/download/demo.mp4)
 
-Fishing bot in action in youtube: https://youtu.be/MiCFCidkEVg
-[![Fishing bot in action](https://i.ytimg.com/vi/MiCFCidkEVg/maxresdefault.jpg)](http://www.youtube.com/watch?v=MiCFCidkEVg "Fishing bot in action in youtube")
+![Un rectangle autour des jauges suffit pour placer les repères du poisson, de la cible et de la ligne.](docs/media/selection.gif)
 
-Quick image tutorial:
-[![Settings up the Fishing bot](https://raw.githubusercontent.com/mdnpascual/ToF-Fishing-Bot/master/ToF_Fishing_Bot/img/tut.jpg)](https://raw.githubusercontent.com/mdnpascual/ToF-Fishing-Bot/master/ToF_Fishing_Bot/img/tut.jpg "Settings up the Fishing bot (TODO: CHANGE ME)")
+## Première pêche
 
-# New Features in 2.0
+<img src="docs/media/app.png" width="270" align="right" alt="Fenêtre de préparation avec la zone enregistrée et les touches Q, D et &amp; / 1">
 
-- Keyboard Commands are sent on background. It means you can now do other things on the other monitor as long as the Fishing UI In-game is not blocked
-- Zoom Feature when setting up points
-- UI Overhaul to include Dark mode
-- Lots of Settings exposed in `settings.json` (See Advanced Customization Below)
+1. Dans [Releases](https://github.com/pedrokarim/ToF-Fishing-Bot/releases/latest), téléchargez le fichier dont le nom finit par `win-x64.zip`. Extrayez tout le dossier, puis ouvrez `ToF_Fishing_Bot.exe`. Le ZIP contient .NET 10.
+2. Pour vous entraîner sans le jeu, cliquez sur « Essai ». Cette image de test ne remplace pas vos réglages.
+3. Ouvrez le jeu en mode fenêtré sur l’écran principal. Lancez une pêche à la main. Dès que les deux arcs et la cible orange apparaissent, cliquez sur « Sélectionner la zone ». Vous avez trois secondes pour revenir au jeu.
+4. Sur l’image figée, encadrez les deux arcs et la piste. Vérifiez que les points « Poisson » et « Ligne » tombent au bas des arcs. Déplacez un point à la souris ou affinez sa position avec les flèches. Si la détection échoue, choisissez « Placer à la main ».
+5. Enregistrez la zone. Vérifiez les touches affichées, puis cliquez sur « Démarrer la pêche ». Lancez la première pêche dans le jeu si les jauges ont disparu.
 
-# Troubleshooting
+<br clear="right">
 
-### It does not run. Nothing is showing up
+## Suivi et relance
 
-Download and Install: https://dotnet.microsoft.com/en-us/download/dotnet/6.0 (.NET Desktop Runtime >> x64)
+![La fenêtre compacte montre les déplacements du curseur puis le résultat de la prise.](docs/media/fishing.gif)
 
-### Clicking Start Fishing does nothing
+La fenêtre se réduit pendant la session. Le trait blanc représente le curseur et la bande orange indique où le maintenir. L’épingle garde la fenêtre au premier plan. Laissez les jauges et le centre du jeu visibles.
 
-- After clicking start fishing, you need to click the reel in button once yourself to start fishing. After that, the tool should automate by itself until you run out of bait.
+Après le ferrage, le bot cherche le médaillon du poisson et le message « Appuyer n’importe où pour fermer ». Il clique une fois sur le résultat et attend sa disparition avant de relancer. Si le résultat reste affiché, fermez-le à la main. Vous pouvez désactiver la relance dans « Réglages ».
 
-### After clicking any of the buttons to setup the color/position, Clicking on the game won't lock/select the position color
+## Touches et réglages
 
-- Run the tool as Administrator
+À chaque démarrage, le bot lit le dernier fichier `Input.ini` non vide des profils locaux du jeu. Il utilise l’axe `MoveRight` pour identifier les deux directions. Si le profil ne précise aucune touche de ferrage, le bot propose celle de `WeaponSkill`. Comparez-la à la touche indiquée sous le bouton de pêche.
 
-### It says Game not found.
+Pour corriger un raccourci, ouvrez « Réglages », décochez « Lire Input.ini à chaque session », cliquez sur la commande et appuyez sur la touche voulue. Enregistrez les changements.
 
-- Run the game first OR again, run the tool as Administrator
+Le fichier `settings.json` conserve vos repères et vos préférences. Si vous activez les notifications Discord, il contient aussi l’adresse du webhook. Gardez ce fichier privé.
 
-### When setting up the points, the zoom in the circle only shows white pixels.
+## Dépannage
 
-- The game needs to be run on the main monitor.
+| Symptôme | Que vérifier |
+| --- | --- |
+| « Droits différents » ou commande refusée | Lancez de préférence le jeu et le bot avec des droits standard. Si le jeu exige les droits administrateur, le bot doit avoir le même niveau de privilèges. Le passage en fenêtré seul n’a pas résolu le refus de commande pendant nos essais. |
+| Capture noire ou repères décalés | Utilisez le mode fenêtré sur l’écran principal. Refaites la sélection après un déplacement de la fenêtre ou un changement de résolution. Le plein écran exclusif reste à tester. |
+| La pêche s’interrompt | Vérifiez les couleurs au bas des arcs. Si la cible ou le curseur disparaît, le bot relâche les touches de direction. |
+| Le résultat reste affiché | Vérifiez l’option de relance et dégagez le centre du jeu ainsi que le message en bas de l’écran. |
 
-### Status stuck at NotFishing after setup and clicking Start Fishing. I can see it moving the cursor but doesn't catch the fish
+« Journaux » ouvre `%LOCALAPPDATA%\ToF_Fishing_Bot\Logs`. Chaque session consigne les commandes envoyées et les changements d’état. Les positions du curseur et de la cible sont relevées une fois par seconde. Le journal ne contient aucune capture d’écran.
 
-- Make sure the lowest point of the Fish and Player stamina are properly selected (See tutorial).
+Vérifiez les règles du jeu avant d’utiliser un outil d’automatisation.
 
-### After setup and clicking start fishing, it does nothing, it doesn't show the 2 black lines at the bottom of the program as show in the video.
+## Compilation
 
-- Usually, this means that the middle bar rectangle bounds is setup wrong, seeing bad data. Re-do the middle bar setup
+Sous Windows avec le SDK .NET 10, ouvrez PowerShell à la racine du dépôt.
 
-### It moves the cursor properly but doesn't catch the fish. It just stop the fishing process.
+```powershell
+dotnet run --project Checks -c Release
+dotnet run --project ToF_Fishing_Bot -c Release
+```
 
-- Usually, this means you have changed the default keys. The default key to catch the fish is (1). If there's a different key below the reel-in icon, look for Advanced Customization; Button for Fish Capture section below on how you can customize your settings.
+Pour créer une archive autonome, lancez `./scripts/package.ps1` avec PowerShell 7. Le script exécute les tests et écrit le ZIP et son empreinte SHA-256 dans `artifacts`.
 
-### The mouse just lags after opening the tool.
+Pour publier une version, mettez à jour `Version` dans `ToF_Fishing_Bot.csproj` et les notes dans [RELEASE.md](RELEASE.md). Poussez le tag correspondant, par exemple `v3.0.0`. [GitHub Actions](.github/workflows/release.yml) vérifie la version et publie les fichiers si les tests réussissent.
 
-- Some other programs are interfering with the mouse/keyboard detection. I cannot help with this one unfortunately as I'm just using an external package to send/detect the mouse position.
+## Origine du projet
 
-# Discord Notification
-
-### The tool can notify you via Discord when you run out of bait. You need to setup two things on the settings for this to work
-
-#### `Discord Webhook URL`
-
-You need to have your own Discord Server OR have a permission on a Discord Server to set up Integrations for this to work.
-Create a webhook but following this [tutorial](https://support.discord.com/hc/en-us/articles/228383668).
-After creating your webhook, Click on `Copy Webhook URL` and paste the value to the setting.
-
-#### `Discord User Id`
-
-Is the user id that you want to be pinged/mentioned. Follow this [tutorial](https://support.discord.com/hc/vi/articles/206346498-Where-can-I-find-my-User-Server-Message-ID-) on how to get your user id. **Note: Make sure the Id you having is User Id, not Message Id or Channel Id**
-
-# Advanced Customization
-
-### This section explains how you can customize certain aspectos or behaviour of the tool.
-
-After setting up the tool for the first time, you should see a `settings.json` file on the same folder of the executable. Open it, and add and entry if needed
-
-## Minimum height on middle bar
-#### `"MinimumMiddleBarHeight": <pixel_difference>`
-Example: ```  "MinimumMiddleBarHeight": "5"``` (default)
-
-Where `pixel_difference` is the Y difference that the program will allow before it tries to detect the middle bar.
-This is people who run the game at lower resolutions who wants to attempt and see if the tool will work for them.
-
-Note: The tool is only tested to work at the minimum of 5 pixel height. Setting it lower might make it work but doesn't guarantee it.
-
-## Zoom window size
-#### `"ZoomSize_X": <size_horizontal>`
-#### `"ZoomSize_Y": <size_vertical>`
-Example: ```  "ZoomSize_X": "300"``` (default)
-Example: ```  "ZoomSize_Y": "300"``` (default)
-
-Where `size_horizontal` and `size_vertical` is the windows size in pixels of the zoom when clicking a buttong to setup the points.
-
-## Zoom Factor
-#### `"ZoomFactor": <zoom_strength>`
-Example: ```  "ZoomFactor": "4"``` (default)
-
-Where higher values of `zoom_strength` increases the amount of zoom that you see below the cursor
-
-## Game Process name
-#### `"GameProcessName": <exe_name>`
-Example: ```  "GameProcessName": "QRSL"``` (default)
-
-Where `exe_name` is the main executable for the game
-This is where if you want to use this tool to other games or region.
-For example, if you want to use this on the CN version, you might want to replace `exe_name` to `WmgpMobileGame`
-
-## Stamina Color Threshold
-#### `"StaminaColorDetectionThreshold": <double_val>`
-Example: ```  "StaminaColorDetectionThreshold": "40.0"``` (default)
-
-Where `double_val` is a the amount of variance that the game will accept as the correct color for the fish or player stamina.
-This value are the 2 changing values at the top of the "Start/Stop Fishing" Button.
-Lower values means a stricter check but more false positives. Higher values means less strict but more false negatives.
-
-## Middle Bar Color Threshold
-#### `"MiddlebarColorDetectionThreshold": <double_val>`
-Example: ```  "MiddlebarColorDetectionThreshold": "10.0"``` (default)
-
-Where `double_val` is a the amount of variance that the game will accept as the correct color for the middle bar.
-Lower values means a stricter check but more false positives. Higher values means less strict but more false negatives.
+Cette version reprend [ToF Fishing Bot de Michael David Pascual](https://github.com/mdnpascual/ToF-Fishing-Bot) sous [licence MIT](LICENSE.txt).

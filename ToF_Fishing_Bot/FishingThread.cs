@@ -1,27 +1,30 @@
-﻿using System;
+using System;
 using System.Drawing;
-using System.IO;
+
 using System.Linq;
-using System.Runtime;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using OpenCvSharp;
 using OpenCvSharp.Extensions;
-using OpenCvSharp.XImgProc;
+
 using ToF_Fishing_Bot.Addon.DiscordInteractive;
-using WindowsInput;
+using System.ComponentModel;
 
 namespace ToF_Fishing_Bot
 {
     class FishingThread
     {
         private IAppSettings settings;
-        public bool isRunning = false;
+        public event Action<Exception>? Failed;
+        private volatile bool stopped;
         private DateTime _startTime = DateTime.UtcNow;
         private DateTime? _lastResetTime = null;
-        private InputSimulator InputSimulator;
+        private readonly GameKeyboard keyboard;
+        private readonly IntPtr? gameWindow;
+        private long nextCheck;
+        private ResultView? lastResult;
 
         private System.Windows.Shapes.Rectangle left;
         private System.Windows.Shapes.Rectangle right;
@@ -30,20 +33,20 @@ namespace ToF_Fishing_Bot
         private System.Windows.Controls.Label statusLabel;
         private System.Windows.Controls.Image middleBarImage;
         private System.Windows.Controls.Image cursorImage;
-        private System.Windows.Controls.Button fishStaminaButton;
-        private System.Windows.Controls.Button playerStaminaButton;
+        private System.Windows.Shapes.Ellipse fishSignal;
+        private System.Windows.Shapes.Ellipse lineSignal;
 
         private bool APressed = false;
         private bool DPressed = false;
 
-        private bool PlayerStamina_lagCompensationDone = false;
-        private DispatcherTimer LagCompensationDelay = new();
-
-        private Bitmap bmp = new(1, 1);
-        private BitmapImage bi1;
-        private BitmapImage bi2;
-        private MemoryStream ms1;
-        private MemoryStream ms2;
+        private readonly GameBindings keys;
+        private readonly FishingCycle cycle;
+        private readonly SessionLog log = new();
+        private bool counted;
+        private long nextPreview;
+        private bool preview = true;
+        public event Action? ResultDetected;
+        private string lastStatus = "";
 
         private double colorThreshold;
         private double middleBarCenterThreshold;
@@ -51,14 +54,7 @@ namespace ToF_Fishing_Bot
         private ScreenStateLogger screenStateLogger;
 
         private Dispatcher dis = Dispatcher.CurrentDispatcher;
-        private DispatcherTimer ReelDelay = new DispatcherTimer();
-        private DispatcherTimer CaptureDelay = new DispatcherTimer();
-        private DispatcherTimer ResetDelay = new DispatcherTimer();
-        private FishingState state;
-
-        public IntPtr? GameHandle = null;
-
-        private IDiscordService discordService;
+        private IDiscordService? discordService;
 
         public FishingThread(
             IAppSettings _settings,
@@ -69,9 +65,9 @@ namespace ToF_Fishing_Bot
             System.Windows.Controls.Label _statusLabel,
             System.Windows.Controls.Image _middleBarImage,
             System.Windows.Controls.Image _cursorImage,
-            System.Windows.Controls.Button _fishStaminaButton,
-            System.Windows.Controls.Button _playerStaminaButton,
-            IntPtr? _gameHandle)
+            System.Windows.Shapes.Ellipse _fishSignal,
+            System.Windows.Shapes.Ellipse _lineSignal,
+            IntPtr? _gameHandle, GameBindings? bindings = null)
         {
             settings = _settings;
             left = _left;
@@ -81,25 +77,18 @@ namespace ToF_Fishing_Bot
             statusLabel = _statusLabel;
             middleBarImage = _middleBarImage;
             cursorImage = _cursorImage;
-            fishStaminaButton = _fishStaminaButton;
-            playerStaminaButton = _playerStaminaButton;
-            InputSimulator = new InputSimulator();
-            bi1 = new BitmapImage();
-            bi2 = new BitmapImage();
-            ms1 = new MemoryStream();
-            ms2 = new MemoryStream();
+            fishSignal = _fishSignal;
+            lineSignal = _lineSignal;
+            keys = bindings ?? GameBindings.Read(settings);
+            cycle = new FishingCycle(settings);
+            gameWindow = _gameHandle;
+            keyboard = new GameKeyboard(_gameHandle, log);
             dis = Dispatcher.CurrentDispatcher;
-            state = FishingState.NotFishing;
-
-            if (_gameHandle.HasValue)
-            {
-                GameHandle = _gameHandle.Value;
-            }
 
             colorThreshold = settings.StaminaColorDetectionThreshold;
             middleBarCenterThreshold = settings.MiddlebarColorDetectionThreshold;
 
-            screenStateLogger = new ScreenStateLogger(_settings);
+            screenStateLogger = new ScreenStateLogger();
 
             if (!string.IsNullOrEmpty(_settings.DiscordHookUrl))
             {
@@ -118,142 +107,109 @@ namespace ToF_Fishing_Bot
 
         public void Start()
         {
-            screenStateLogger.ScreenRefreshed += (sender, data) =>
+            log.Start(keys, settings);
+            screenStateLogger.Failed += ex =>
             {
-                statusLabel.Dispatcher.Invoke(new Action(() => { statusLabel.Content = "Status: " + state.ToString() + (GameHandle == null ? " (Game not running)" : String.Empty); }));
-                bmp = new Bitmap(new MemoryStream(data));
+                log.Write($"Erreur {ex.GetType().Name} (0x{ex.HResult:X})");
+                dis.BeginInvoke(() => Failed?.Invoke(ex));
+            };
+            screenStateLogger.ScreenRefreshed += (sender, bmp) =>
+            {
+                if (stopped) return;
                 bool fishStaminaDetected = FishStaminaDetector(bmp);
                 bool playerStaminaDetected = PlayerStaminaDetector(bmp);
-                fishStaminaButton.Dispatcher.Invoke(new Action(() =>
+                using Mat frame = ExtractCroppedFrame(bmp);
+                long now = Environment.TickCount64;
+                preview = now >= nextPreview;
+                if (preview)
                 {
-                    fishStaminaButton.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(
-                        255,
-                        fishStaminaDetected ? (byte)0 : (byte)255,
-                        fishStaminaDetected ? (byte)255 : (byte)0,
-                        0));
-                }));
-                playerStaminaButton.Dispatcher.Invoke(new Action(() =>
-                {
-                    playerStaminaButton.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(
-                        255,
-                        playerStaminaDetected ? (byte)0 : (byte)255,
-                        playerStaminaDetected ? (byte)255 : (byte)0,
-                        0));
-                }));
-
-                Mat frame = ExtractCroppedFrame(bmp);
+                    nextPreview = now + 125;
+                    dis.Invoke(() =>
+                    {
+                        fishSignal.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, fishStaminaDetected ? "Accent" : "Muted");
+                        lineSignal.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, playerStaminaDetected ? "Accent" : "Muted");
+                        fishSignal.ToolTip = fishStaminaDetected ? "Poisson détecté" : "Poisson absent";
+                        lineSignal.ToolTip = playerStaminaDetected ? "Ligne détectée" : "Ligne absente";
+                    });
+                }
                 var middleBarPos = GetMiddleBarAveragePos(frame);
                 var fishingCursorPos = GetFishingCursorPos(frame);
-                /*cursorLabel.Dispatcher.Invoke(new Action(() => { cursorLabel.Content = fishingCursorPos.ToString("0.##"); }));
-                middleBarLabel.Dispatcher.Invoke(new Action(() => { middleBarLabel.Content = middleBarPos.ToString("0.##"); }));*/
-                CenterCursor(middleBarPos, fishingCursorPos);
-
-                // HANDLE STATE
-                switch (state)
+                if (stopped) return;
+                bool track = middleBarPos > 0 && fishingCursorPos > 0;
+                log.Sample(now, fishStaminaDetected, playerStaminaDetected, middleBarPos, fishingCursorPos);
+                System.Drawing.Rectangle client = default;
+                ResultView result = ResultView.Unknown;
+                if (gameWindow.HasValue && (cycle.CheckingResult || cycle.InitialCheck && now >= nextCheck))
                 {
-                    case FishingState.NotFishing:
-                        if (discordService != null && _lastResetTime != null && DateTime.UtcNow - _lastResetTime > TimeSpan.FromMinutes(3))
+                    nextCheck = now + 250;
+                    result = CatchScreen.Inspect(bmp, gameWindow.Value, out client);
+                    if (lastResult != result)
+                    {
+                        lastResult = result;
+                        log.Write(result switch
                         {
-                            var notificationMsgTask = discordService.BuildOutOfBaitNotification(_startTime);
-                            notificationMsgTask.Wait();
-                            var notificationMsg = notificationMsgTask.Result;
-                            var sendMsgTask = discordService.SendMessage(notificationMsg);
-                            sendMsgTask.Wait();
-                            _lastResetTime = null;
-                        }
-                        break;
-                    case FishingState.Fishing:
-                        // HANDLER IS ABOVE
-                        break;
-                    case FishingState.Reeling:
-                        ClickFishCaptureButton();
-                        break;
-                    case FishingState.Captured:
-                        CloseFishCaptureDialog();
-                        ResetKeys();
-                        break;
-                    case FishingState.Reset:
-                        ClickFishCaptureButton();
-                        break;
+                            ResultView.Visible => "Résultat reconnu",
+                            ResultView.Absent => "Écran de résultat absent",
+                            _ => "Résultat incertain ou fenêtre masquée"
+                        });
+                    }
                 }
-
-                // CHECK STATE
-                switch (state)
+                if (result == ResultView.Visible && !counted)
                 {
-                    case FishingState.NotFishing:
-                        if (fishStaminaDetected && playerStaminaDetected)
+                    counted = true;
+                    dis.Invoke(() => { if (!stopped) ResultDetected?.Invoke(); });
+                }
+                if (cycle.State == Phase.Tracking) counted = false;
+                var command = cycle.Update(now, fishStaminaDetected, playerStaminaDetected, track, result);
+                bool tracking = cycle.State == Phase.Tracking && track && playerStaminaDetected && fishStaminaDetected;
+                string status = tracking ? cycle.Status : cycle.State == Phase.Tracking ? "Repère perdu" : cycle.Status;
+                if (status != lastStatus)
+                {
+                    lastStatus = status;
+                    log.Write($"{status} | poisson={fishStaminaDetected} ligne={playerStaminaDetected} piste={track}");
+                    dis.Invoke(() => { if (!stopped) statusLabel.Content = status; });
+                }
+                if (tracking) CenterCursor(middleBarPos, fishingCursorPos);
+                else Move(false, false);
+                if (stopped) return;
+                if (command != Command.None)
+                {
+                    if (command == Command.Restart) _lastResetTime = DateTime.UtcNow;
+                    log.Write(command switch
+                    {
+                        Command.Dismiss => "Fermeture du résultat",
+                        Command.Capture => "Ferrage",
+                        _ => "Relance"
+                    });
+                    if (command == Command.Dismiss)
+                    {
+                        dis.Invoke(() =>
                         {
-                            state = FishingState.Fishing;
-                            PlayerStamina_lagCompensationDone = false;
-                            LagCompensationDelay = new DispatcherTimer(DispatcherPriority.Send, dis);
-                            LagCompensationDelay.Interval = new TimeSpan(0, 0, 0, 0, settings.Delay_LagCompensation);
-                            LagCompensationDelay.Tick += (o, e) =>
+                            if (!stopped && gameWindow.HasValue)
                             {
-                                PlayerStamina_lagCompensationDone = true;
-                                LagCompensationDelay.Stop();
-                            };
-                            LagCompensationDelay.Start();
-                        }
-                        break;
-                    case FishingState.Fishing:
-                        if (!fishStaminaDetected && playerStaminaDetected && PlayerStamina_lagCompensationDone)
-                        {
-                            state = FishingState.ReelingStart;
-                            ReelDelay = new DispatcherTimer(DispatcherPriority.Send, dis);
-                            ReelDelay.Interval = new TimeSpan(0, 0, 0, 0, settings.Delay_FishCapture);
-                            ReelDelay.Tick += (o, e) =>
-                            {
-                                state = FishingState.Reeling;
-                                ReelDelay.Stop();
-                            };
-                            ReelDelay.Start();
-                        }
-                        else if (!playerStaminaDetected) state = FishingState.Captured;
-                        break;
-                    case FishingState.ReelingStart:
-                        // DO NOTHING
-                        break;
-                    case FishingState.Reeling:
-                        state = FishingState.CaptureStart;
-                        CaptureDelay = new DispatcherTimer(DispatcherPriority.Send, dis);
-                        CaptureDelay.Interval = new TimeSpan(0, 0, 0, 0, settings.Delay_DismissFishCaptureDialogue);
-                        CaptureDelay.Tick += (o, e) =>
-                        {
-                            state = FishingState.Captured;
-                            CaptureDelay.Stop();
-                        };
-                        CaptureDelay.Start();
-                        break;
-                    case FishingState.CaptureStart:
-                        // DO NOTHING
-                        break;
-                    case FishingState.Captured:
-                        state = FishingState.ResetStart;
-                        ResetDelay = new DispatcherTimer(DispatcherPriority.Send, dis);
-                        ResetDelay.Interval = new TimeSpan(0, 0, 0, 0, settings.Delay_Restart);
-                        ResetDelay.Tick += (o, e) =>
-                        {
-                            state = FishingState.Reset;
-                            ResetDelay.Stop();
-                        };
-                        ResetDelay.Start();
-                        break;
-                    case FishingState.ResetStart:
-                        _lastResetTime = DateTime.UtcNow;
-                        break;
-                    case FishingState.Reset:
-                        state = FishingState.NotFishing;
-                        break;
+                                CatchScreen.Click(gameWindow.Value, client);
+                                log.Write("Clic envoyé au jeu");
+                            }
+                        });
+                    }
+                    else keyboard.Tap(keys.Capture);
+                }
+                if (cycle.State == Phase.Waiting && discordService != null && _lastResetTime != null &&
+                    DateTime.UtcNow - _lastResetTime > TimeSpan.FromMinutes(3))
+                {
+                    var notification = discordService.BuildOutOfBaitNotification(_startTime).GetAwaiter().GetResult();
+                    discordService.SendMessage(notification).GetAwaiter().GetResult();
+                    _lastResetTime = null;
                 }
             };
-            isRunning = true;
+
             _startTime = DateTime.UtcNow;
             screenStateLogger.Start();
         }
 
-        private Mat ExtractCroppedFrame(Bitmap image)
+        internal Mat ExtractCroppedFrame(Bitmap image)
         {
-            var cropped = image.CropSmall(
+            using var cropped = image.CropSmall(
                                 settings.UpperLeftBarPoint_X,
                                 settings.UpperLeftBarPoint_Y,
                                 settings.LowerRightBarPoint_X - settings.UpperLeftBarPoint_X,
@@ -261,7 +217,7 @@ namespace ToF_Fishing_Bot
 
             if (cropped.Height > 5)
             {
-                var bordered = new Bitmap(cropped.Width + 20, cropped.Height);
+                using var bordered = new Bitmap(cropped.Width + 20, cropped.Height);
                 using (Graphics g = Graphics.FromImage(bordered))
                 {
                     g.DrawImage(cropped, new System.Drawing.Point(9, 0));
@@ -275,7 +231,7 @@ namespace ToF_Fishing_Bot
             }
             else
             {
-                var bordered = new Bitmap(cropped.Width * 4 + 20, cropped.Height * 4);
+                using var bordered = new Bitmap(cropped.Width * 4 + 20, cropped.Height * 4);
                 using (Graphics g = Graphics.FromImage(bordered))
                 {
                     g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
@@ -314,84 +270,40 @@ namespace ToF_Fishing_Bot
 
         private void CenterCursor(double middleBarPos, double fishingCursorPos)
         {
-            if (middleBarPos - middleBarCenterThreshold > fishingCursorPos)
-            {
-                if (!DPressed)
-                {
-                    if (GameHandle != null)
-                    {
-                        InputSimulator.Keyboard.KeyUpBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_MoveLeft);
-                        InputSimulator.Keyboard.KeyDownBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_MoveRight);
-                    }
-                    DPressed = true;
-                    APressed = false;
-
-                    right.Dispatcher.Invoke(() =>
-                    {
-                        right.Fill = settings.IsDarkMode > 0 ? Theme.ColorAccent2 : Theme.GreenColor;
-                    });
-                    left.Dispatcher.Invoke(() =>
-                    {
-                        left.Fill = System.Windows.Media.Brushes.Transparent;
-                    });
-                }
-            }
-            else if (middleBarPos + middleBarCenterThreshold < fishingCursorPos)
-            {
-                if (!APressed)
-                {
-                    if (GameHandle != null)
-                    {
-                        InputSimulator.Keyboard.KeyUpBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_MoveRight);
-                        InputSimulator.Keyboard.KeyDownBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_MoveLeft);
-                    }
-                    DPressed = false;
-                    APressed = true;
-
-                    left.Dispatcher.Invoke(() =>
-                    {
-                        left.Fill = settings.IsDarkMode > 0 ? Theme.ColorAccent2 : Theme.GreenColor;
-                    });
-                    right.Dispatcher.Invoke(() =>
-                    {
-                        right.Fill = System.Windows.Media.Brushes.Transparent;
-                    });
-                }
-            }
-            else
-            {
-                if (APressed)
-                {
-                    if (GameHandle != null)
-                    {
-                        InputSimulator.Keyboard.KeyUpBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_MoveLeft);
-                    }
-                    APressed = false;
-                    left.Dispatcher.Invoke(() =>
-                    {
-                        left.Fill = System.Windows.Media.Brushes.Transparent;
-                    });
-                }
-                if (DPressed)
-                {
-                    if (GameHandle != null)
-                    {
-                        InputSimulator.Keyboard.KeyUpBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_MoveRight);
-                    }
-                    DPressed = false;
-                    right.Dispatcher.Invoke(() =>
-                    {
-                        right.Fill = System.Windows.Media.Brushes.Transparent;
-                    });
-                }
-            }
+            Move(middleBarPos + middleBarCenterThreshold < fishingCursorPos,
+                 middleBarPos - middleBarCenterThreshold > fishingCursorPos);
         }
 
-        public void Stop()
+        private void Move(bool moveLeft, bool moveRight)
+        {
+            if (stopped || (APressed == moveLeft && DPressed == moveRight)) return;
+            if (!moveLeft) keyboard.Set(keys.Left, false);
+            if (!moveRight) keyboard.Set(keys.Right, false);
+            if (moveLeft) keyboard.Set(keys.Left, true);
+            if (moveRight) keyboard.Set(keys.Right, true);
+            ShowDirection(moveLeft, moveRight);
+        }
+
+        private void ShowDirection(bool moveLeft, bool moveRight)
+        {
+            APressed = moveLeft;
+            DPressed = moveRight;
+            dis.Invoke(() =>
+            {
+                left.Fill = moveLeft && !stopped ? System.Windows.Media.Brushes.DodgerBlue : System.Windows.Media.Brushes.Transparent;
+                right.Fill = moveRight && !stopped ? System.Windows.Media.Brushes.DodgerBlue : System.Windows.Media.Brushes.Transparent;
+            });
+        }
+        public Win32Exception? Stop()
         {
             _lastResetTime = null;
+            stopped = true;
             screenStateLogger.Stop();
-            screenStateLogger = new ScreenStateLogger(settings);
+            var failure = keyboard.Close();
+            log.Write(failure == null ? "Arrêt" : $"Arrêt avec erreur Windows {failure.NativeErrorCode}");
+            log.Dispose();
+            ShowDirection(false, false);
+            return failure;
         }
 
         public double GetMiddleBarAveragePos(Mat frame)
@@ -401,157 +313,85 @@ namespace ToF_Fishing_Bot
                 Math.Clamp(settings.MiddleBarColor_B * 0.90, 0, 255),
                 Math.Clamp(settings.MiddleBarColor_G * 0.90, 0, 255),
                 Math.Clamp(settings.MiddleBarColor_R * 0.90, 0, 255),
-                255);
+                0);
             var upperBoundsColor = new OpenCvSharp.Scalar(
                 Math.Clamp(settings.MiddleBarColor_B * 1.10, 0, 255),
                 Math.Clamp(settings.MiddleBarColor_G * 1.10, 0, 255),
                 Math.Clamp(settings.MiddleBarColor_R * 1.10, 0, 255),
                 255);
 
-            // GET X POSITION OF MIDDLE BAR
-            var masked = new Mat();
-            Cv2.InRange(frame, lowerBoundsColor, upperBoundsColor, masked);
-            /*Cv2.ImShow("masked", masked);*/
-
-            var lineDetect = FastLineDetector.Create(lengthThreshold: settings.MinimumMiddleBarHeight - 1);
-            try
-            {
-                var lines = lineDetect.Detect(masked);
-                var max_X = lines.Max(line => line.Item0);
-                var min_X = lines.Min(line => line.Item0);
-                /*lineDetect.DrawSegments(frame, lines);
-                Cv2.ImShow("color", frame);
-                Cv2.WaitKey();*/
-
-                lineDetect.DrawSegments(masked, lines);
-                ms1 = new MemoryStream();
-                masked.ToBitmap().Save(ms1, System.Drawing.Imaging.ImageFormat.Png);
-                ms1.Position = 0;
-
-                dis.Invoke(() =>
-                {
-                    bi1 = new BitmapImage();
-                    bi1.BeginInit();
-                    bi1.StreamSource = ms1;
-                    bi1.EndInit();
-                    bi1.Freeze();
-                    middleBarImage.Dispatcher.Invoke(() =>
-                    {
-                        middleBarImage.Source = bi1;
-                    });
-                });
-
-                return (min_X + max_X) / 2.0;
-            }
-            catch (Exception) { }
-            return 0;
+            return Locate(frame, lowerBoundsColor, upperBoundsColor, middleBarImage, true);
         }
 
-        public double GetFishingCursorPos(Mat frame)
+        public double GetFishingCursorPos(Mat frame) =>
+            Locate(frame, new Scalar(225, 225, 225, 0), new Scalar(255, 255, 255, 255), cursorImage, false);
+
+        // Une ligne verticale peut ne faire qu’un pixel de large sur les petites pistes.
+        static BitmapPalette MaskPalette(System.Windows.Media.Color color) =>
+            new(Enumerable.Repeat(Colors.Transparent, 255).Append(color).ToArray());
+        static readonly BitmapPalette TrackPalette = MaskPalette(Colors.Orange);
+        static readonly BitmapPalette CursorPalette = MaskPalette(Colors.White);
+
+        private double Locate(Mat frame, Scalar low, Scalar high, System.Windows.Controls.Image image, bool target)
         {
-            // MASK WHITE COLOR
-            var lowerBoundsColor = new OpenCvSharp.Scalar(225, 225, 225, 255);
-            var upperBoundsColor = new OpenCvSharp.Scalar(255, 255, 255, 255);
-
-            // GET X POSITION OF FISHING CURSOR
-            var masked = new Mat();
-            Cv2.InRange(frame, lowerBoundsColor, upperBoundsColor, masked);
-            /*Cv2.ImShow("masked", masked);*/
-            var lineDetect = FastLineDetector.Create(lengthThreshold: settings.MinimumMiddleBarHeight - 1);
-
-            try
+            using var mask = new Mat();
+            Cv2.InRange(frame, low, high, mask);
+            if (preview)
             {
-                var lines = lineDetect.Detect(masked);
-                if (lines.Length > 1)
+                if (!target)
                 {
-                    var maxMiddleBar_X = lines.Max(line => line.Item0);
-                    var minMiddleBar_X = lines.Min(line => line.Item0);
-
-                    /*lineDetect.DrawSegments(frame, lines);
-                    Cv2.ImShow("color", frame);
-                    Cv2.WaitKey();*/
-                    lineDetect.DrawSegments(masked, lines);
-                    ms2 = new MemoryStream();
-                    masked.ToBitmap().Save(ms2, System.Drawing.Imaging.ImageFormat.Png);
-                    ms2.Position = 0;
-
-                    dis.Invoke(() =>
-                    {
-                        bi2 = new BitmapImage();
-                        bi2.BeginInit();
-                        bi2.StreamSource = ms2;
-                        bi2.EndInit();
-                        bi2.Freeze();
-                        cursorImage.Dispatcher.Invoke(() =>
-                        {
-                            cursorImage.Source = bi2;
-                        });
-                    });
-
-                    return (minMiddleBar_X + maxMiddleBar_X) / 2.0;
+                    using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new OpenCvSharp.Size(5, 1));
+                    using var wide = new Mat();
+                    Cv2.Dilate(mask, wide, kernel);
+                    ShowMask(wide, image, CursorPalette);
                 }
-
-                return lines[0].Item0;
+                else ShowMask(mask, image, TrackPalette);
             }
-            catch (Exception) { }
-            return 0;
+            return FindBand(mask, target);
         }
 
-        public void ClickFishCaptureButton()
+        private void ShowMask(Mat mask, System.Windows.Controls.Image image, BitmapPalette palette)
         {
-            if (GameHandle != null)
-            {
-                InputSimulator.Keyboard.KeyDownBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_FishCapture);
-                InputSimulator.Mouse.Sleep(25);
-                InputSimulator.Keyboard.KeyUpBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_FishCapture);
-                InputSimulator.Mouse.Sleep(25);
-            }
+                var source = BitmapSource.Create(mask.Width, mask.Height, 96, 96, PixelFormats.Indexed8, palette,
+                    mask.Data, checked((int)(mask.Step() * mask.Rows)), (int)mask.Step());
+                source.Freeze();
+                dis.Invoke(() => image.Source = source);
         }
 
-        public void CloseFishCaptureDialog()
+        internal static double FindBand(Mat mask, bool target)
         {
-            if (GameHandle != null)
+            int best = 0, start = 0, width = 0;
+            int previousStart = 0, previousEnd = -10000;
+            int minimum = target ? Math.Max(3, mask.Width / 60) : 1;
+            int maximum = target ? mask.Width / 2 : Math.Max(5, mask.Width / 35);
+            var pixels = mask.GetGenericIndexer<byte>();
+            for (int x = 0; x <= mask.Width; x++)
             {
-                InputSimulator.Keyboard.KeyDownBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_DismissFishDialogue);
-                InputSimulator.Mouse.Sleep(25);
-                InputSimulator.Keyboard.KeyUpBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_DismissFishDialogue);
-                InputSimulator.Mouse.Sleep(25);
+                int count = 0;
+                if (x < mask.Width)
+                    for (int y = 0; y < mask.Height; y++)
+                        if (pixels[y, x] != 0) count++;
+                if (count * 2 >= mask.Height)
+                {
+                    width++;
+                    continue;
+                }
+                if (width == 0) continue;
+                int first = x - width;
+                // Le curseur blanc peut couper la cible orange en deux.
+                if (target && first - previousEnd <= Math.Max(5, mask.Width / 45) && x - previousStart <= maximum)
+                    first = previousStart;
+                previousStart = first;
+                previousEnd = x;
+                int span = x - first;
+                if (span >= minimum && span <= maximum && span > best)
+                {
+                    best = span;
+                    start = first;
+                }
+                width = 0;
             }
-        }
-
-        public void ResetKeys()
-        {
-            if (GameHandle != null)
-            {
-                InputSimulator.Keyboard.KeyUpBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_MoveLeft);
-            }
-            APressed = false;
-            left.Dispatcher.Invoke(() =>
-            {
-                left.Fill = System.Windows.Media.Brushes.Transparent;
-            });
-
-            if (GameHandle != null)
-            {
-                InputSimulator.Keyboard.KeyUpBackground(GameHandle.Value, (WindowsInput.Native.VirtualKeyCode)settings.KeyCode_MoveRight);
-            }
-            DPressed = false;
-            right.Dispatcher.Invoke(() =>
-            {
-                right.Fill = System.Windows.Media.Brushes.Transparent;
-            });
-        }
-
-        enum FishingState
-        {
-            NotFishing,
-            Fishing,
-            ReelingStart,
-            Reeling,
-            CaptureStart,
-            Captured,
-            ResetStart,
-            Reset
+            return best == 0 ? 0 : start + (best - 1) / 2.0;
         }
     }
 }

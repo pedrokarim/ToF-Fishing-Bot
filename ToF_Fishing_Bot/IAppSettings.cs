@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 
 namespace ToF_Fishing_Bot
 {
@@ -68,10 +68,12 @@ namespace ToF_Fishing_Bot
         int Delay_Restart { get; set; }
         [DefaultValue(5)]
         int MinimumMiddleBarHeight { get; set; }
+        [DefaultValue(true)]
+        bool ImportBindings { get; set; }
+        [DefaultValue(true)]
+        bool AutoRestart { get; set; }
         [DefaultValue(49)]
         int KeyCode_FishCapture { get; set; }
-        [DefaultValue(27)]
-        int KeyCode_DismissFishDialogue{ get; set; }
         [DefaultValue(65)]
         int KeyCode_MoveLeft { get; set; }
         [DefaultValue(68)]

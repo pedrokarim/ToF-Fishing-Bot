@@ -1,0 +1,66 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <DrawingImage x:Key="Logo">
+  <DrawingImage.Drawing>
+   <DrawingGroup>
+    <GeometryDrawing Brush="#063F50" Geometry="M16,0 H48 Q64,0 64,16 V48 Q64,64 48,64 H16 Q0,64 0,48 V16 Q0,0 16,0Z"/>
+    <GeometryDrawing Brush="#55E5CE" Geometry="M7,25 Q17,25 22,30 Q32,13 56,19 Q54,34 39,41 Q32,45 23,39 L11,49 L13,35 Z"/>
+    <GeometryDrawing Brush="#FFF8DF" Geometry="M23,39 Q36,37 48,32 Q41,43 30,44Z"/>
+    <GeometryDrawing Brush="#063F50" Geometry="M39,19 Q37,32 48,35 L50,32 Q40,30 42,19Z M45,25 A2.7,2.7 0 1 1 50.4,25 A2.7,2.7 0 1 1 45,25"/>
+    <GeometryDrawing Brush="#FFA566" Geometry="M28,15 A4,4 0 1 1 36,15 A4,4 0 1 1 28,15"/>
+    <GeometryDrawing Brush="#42BAE1" Geometry="M20,50 Q30,45 39,48 Q48,51 56,44 Q51,55 39,53 Q29,50 20,53Z"/>
+   </DrawingGroup>
+  </DrawingImage.Drawing>
+ </DrawingImage>
+ <DrawingBrush x:Key="Lagoon" Stretch="UniformToFill" AlignmentX="Right" Viewbox="0,0,480,132" ViewboxUnits="Absolute">
+  <DrawingBrush.Drawing>
+   <DrawingGroup>
+    <GeometryDrawing Geometry="M0,0 H480 V132 H0Z">
+     <GeometryDrawing.Brush>
+      <LinearGradientBrush StartPoint="0,0" EndPoint=".85,.7">
+       <GradientStop Color="#064458" Offset="0"/>
+       <GradientStop Color="#10768A" Offset=".55"/>
+       <GradientStop Color="#5CC4B7" Offset=".82"/>
+       <GradientStop Color="#F9C68E" Offset="1"/>
+      </LinearGradientBrush>
+     </GeometryDrawing.Brush>
+    </GeometryDrawing>
+    <GeometryDrawing Brush="#40FFF1C7" Geometry="M335,53 A41,41 0 1 1 417,53 A41,41 0 1 1 335,53"/>
+    <GeometryDrawing Brush="#FFEDB0" Geometry="M346,53 A30,30 0 1 1 406,53 A30,30 0 1 1 346,53"/>
+    <GeometryDrawing Brush="#FFE0A1" Geometry="M346,53 H406 A30,30 0 0 1 346,53"/>
+    <GeometryDrawing Brush="#559699" Geometry="M233,84 L295,60 L329,72 L347,69 L365,78 L419,55 L449,61 L480,43 V92 H233Z"/>
+    <GeometryDrawing Brush="#226971" Geometry="M290,85 L318,72 L343,77 L364,84 L408,71 L446,48 L480,50 V88Z"/>
+    <GeometryDrawing Brush="#074251" Geometry="M365,89 L419,76 L441,65 L452,64 L480,51 V90Z"/>
+    <GeometryDrawing Brush="#074251">
+     <GeometryDrawing.Geometry>
+      <GeometryGroup FillRule="Nonzero">
+       <PathGeometry Figures="M426,61 l3,8.4 h-1.5 l2.6999999999999997,7.199999999999999 h-8.4 l2.6999999999999997,-7.199999999999999 h-1.5Z"/>
+       <PathGeometry Figures="M438,46 l5.2,14.560000000000002 h-2.6 l4.68,12.48 h-14.560000000000002 l4.68,-12.48 h-2.6Z"/>
+       <PathGeometry Figures="M449,49 l4,11.200000000000001 h-2 l3.5999999999999996,9.6 h-11.200000000000001 l3.5999999999999996,-9.6 h-2Z"/>
+       <PathGeometry Figures="M461,24 l8.200000000000001,22.96 h-4.1000000000000005 l7.38,19.68 h-22.96 l7.38,-19.68 h-4.1000000000000005Z"/>
+       <PathGeometry Figures="M473,27 l6.4,17.92 h-3.2 l5.76,15.36 h-17.92 l5.76,-15.36 h-3.2Z"/>
+       <PathGeometry Figures="M414,70 l2,5.6000000000000005 h-1 l1.7999999999999998,4.8 h-5.6000000000000005 l1.7999999999999998,-4.8 h-1Z"/>
+      </GeometryGroup>
+     </GeometryDrawing.Geometry>
+    </GeometryDrawing>
+    <GeometryDrawing Geometry="M0,83 H480 V132 H0Z">
+     <GeometryDrawing.Brush>
+      <LinearGradientBrush StartPoint="0,0" EndPoint=".15,1">
+       <GradientStop Color="#31B8B8" Offset="0"/><GradientStop Color="#07465F" Offset="1"/>
+      </LinearGradientBrush>
+     </GeometryDrawing.Brush>
+    </GeometryDrawing>
+    <GeometryDrawing Brush="#FFD392" Geometry="M335,84 H410 L362,87Z M351,90 H404 L377,92Z M357,95 H391 L380,97Z M368,101 H394 L361,103Z M373,109 H386 L369,110Z"/>
+    <GeometryDrawing Brush="#67D6CB" Geometry="M230,93 H312 L278,95Z M396,104 H471 L411,106Z M237,115 H362 L314,117Z M370,124 H480 L426,127Z"/>
+    <GeometryDrawing Brush="#0A4557" Geometry="M297,32 Q304,29 310,35 Q314,29 321,29 Q314,31 310,39 Q305,33 297,32Z M326,21 Q331,20 334,24 Q338,20 343,20 L334,27Z"/>
+    <GeometryDrawing Geometry="M0,0 H340 V132 H0Z">
+     <GeometryDrawing.Brush>
+      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+       <GradientStop Color="#073A4F" Offset=".15"/><GradientStop Color="#ED073A4F" Offset=".66"/><GradientStop Color="#00073A4F" Offset="1"/>
+      </LinearGradientBrush>
+     </GeometryDrawing.Brush>
+    </GeometryDrawing>
+   </DrawingGroup>
+  </DrawingBrush.Drawing>
+ </DrawingBrush>
+</ResourceDictionary>

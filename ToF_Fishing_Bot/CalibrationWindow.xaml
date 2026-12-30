@@ -1,0 +1,24 @@
+<Window x:Class="ToF_Fishing_Bot.CalibrationWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ WindowStyle="None" ResizeMode="NoResize" Topmost="True" Left="0" Top="0"
+ Title="Repérage de la zone de pêche" PreviewKeyDown="KeyPressed" Background="#111318">
+ <Grid>
+  <Canvas x:Name="Surface" Cursor="Cross" MouseLeftButtonDown="Begin" MouseMove="MovePointer" MouseLeftButtonUp="Finish" ClipToBounds="True"/>
+  <Border x:Name="Tools" CornerRadius="14" Padding="16,12" Background="#FA0B2735" Margin="12"
+          VerticalAlignment="Bottom" HorizontalAlignment="Center" MaxWidth="720">
+   <StackPanel>
+    <DockPanel Margin="4,0,4,10">
+     <Image Source="{StaticResource Logo}" Height="36" Width="36" Margin="0,0,12,0"/>
+     <TextBlock x:Name="Hint" Foreground="White" TextWrapping="Wrap" FontSize="15" VerticalAlignment="Center"/>
+    </DockPanel>
+    <WrapPanel HorizontalAlignment="Center">
+     <Button Content="Annuler" Click="Cancel"/>
+     <Button x:Name="Retry" Tag="&#xE72C;" Content="Retracer" Click="Restart"/>
+     <Button x:Name="Manual" Tag="&#xE70F;" Content="Placer à la main" Click="Place"/>
+     <Button x:Name="Confirm" Content="Enregistrer" Tag="&#xE73E;" Style="{StaticResource Action}" Click="Accept"/>
+    </WrapPanel>
+   </StackPanel>
+  </Border>
+ </Grid>
+</Window>
